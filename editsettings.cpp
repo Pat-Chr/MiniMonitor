@@ -193,7 +193,7 @@ LRESULT CALLBACK ChangeSettingsWndProc(HWND hWnd, UINT message, WPARAM wParam, L
         CreateWindowW(
             L"BUTTON",
             L"X",
-            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+            WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
             264, 10, 20, 20,
             hWnd,
             reinterpret_cast<HMENU>(ID_CHANGE_SETTINGS_CLOSE),
