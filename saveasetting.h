@@ -1,6 +1,8 @@
 ﻿#pragma once
 
 #include <string>
+#include <utility>
+#include <vector>
 
 /**
  * Saves a generic setting value to a configuration file.
@@ -17,3 +19,4 @@
  */
 
 void SaveASetting(const std::wstring& settingName, const std::wstring& settingValue);
+void SaveSettings(const std::vector<std::pair<std::wstring, std::wstring>>& settings);

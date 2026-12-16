@@ -45,6 +45,81 @@ BOOL                InitInstance(HINSTANCE, int);
 LRESULT CALLBACK    WndProc(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK    InfoWndProc(HWND, UINT, WPARAM, LPARAM);
 void UpdatePerformanceData();
+void InvalidatePrimaryAdapterCache();
+
+namespace
+{
+    struct BackBuffer
+    {
+        HDC dc = nullptr;
+        HBITMAP bitmap = nullptr;
+        HGDIOBJ originalBitmap = nullptr;
+        void* pixels = nullptr;
+        int width = 0;
+        int height = 0;
+    };
+
+    BackBuffer backBuffer;
+
+    bool EnsureBackBuffer(HDC referenceDc, int width, int height)
+    {
+        if (width <= 0 || height <= 0)
+            return false;
+
+        if (!backBuffer.dc)
+        {
+            backBuffer.dc = CreateCompatibleDC(referenceDc);
+            if (!backBuffer.dc)
+                return false;
+        }
+
+        if (backBuffer.bitmap && backBuffer.width == width && backBuffer.height == height)
+            return true;
+
+        BITMAPINFO bitmapInfo{};
+        bitmapInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bitmapInfo.bmiHeader.biWidth = width;
+        bitmapInfo.bmiHeader.biHeight = -height;
+        bitmapInfo.bmiHeader.biPlanes = 1;
+        bitmapInfo.bmiHeader.biBitCount = 32;
+        bitmapInfo.bmiHeader.biCompression = BI_RGB;
+
+        void* pixels = nullptr;
+        HBITMAP bitmap = CreateDIBSection(referenceDc, &bitmapInfo, DIB_RGB_COLORS,
+            &pixels, nullptr, 0);
+        if (!bitmap)
+            return false;
+
+        HGDIOBJ previousBitmap = SelectObject(backBuffer.dc, bitmap);
+        if (!previousBitmap || previousBitmap == HGDI_ERROR)
+        {
+            DeleteObject(bitmap);
+            return false;
+        }
+
+        if (!backBuffer.originalBitmap)
+            backBuffer.originalBitmap = previousBitmap;
+        if (backBuffer.bitmap)
+            DeleteObject(backBuffer.bitmap);
+
+        backBuffer.bitmap = bitmap;
+        backBuffer.pixels = pixels;
+        backBuffer.width = width;
+        backBuffer.height = height;
+        return true;
+    }
+
+    void ReleaseBackBuffer()
+    {
+        if (backBuffer.dc && backBuffer.originalBitmap)
+            SelectObject(backBuffer.dc, backBuffer.originalBitmap);
+        if (backBuffer.bitmap)
+            DeleteObject(backBuffer.bitmap);
+        if (backBuffer.dc)
+            DeleteDC(backBuffer.dc);
+        backBuffer = {};
+    }
+}
 
 static void ApplyWindowAppearance(HWND hWnd, bool isTransparent)
 {
@@ -330,6 +405,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
         InvalidateRect(hWnd, NULL, FALSE); // Trigger a repaint
         break;
 
+    case WM_DISPLAYCHANGE:
+        InvalidatePrimaryAdapterCache();
+        InvalidateRect(hWnd, nullptr, FALSE);
+        return 0;
+
     case WM_RESIZE_MONITOR:
     {
         RECT wndRect;
@@ -355,32 +435,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
         RECT rect;
         GetClientRect(hWnd, &rect);
 
-        HDC drawingHdc = hdc;
-        HDC memoryDc = CreateCompatibleDC(hdc);
-        HBITMAP memoryBitmap = nullptr;
-        HGDIOBJ previousBitmap = nullptr;
-        void* bitmapPixels = nullptr;
-        bool useDoubleBuffer = false;
-
         const int clientWidth = rect.right - rect.left;
         const int clientHeight = rect.bottom - rect.top;
-        if (memoryDc && clientWidth > 0 && clientHeight > 0) {
-            BITMAPINFO bitmapInfo{};
-            bitmapInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-            bitmapInfo.bmiHeader.biWidth = clientWidth;
-            bitmapInfo.bmiHeader.biHeight = -clientHeight;
-            bitmapInfo.bmiHeader.biPlanes = 1;
-            bitmapInfo.bmiHeader.biBitCount = 32;
-            bitmapInfo.bmiHeader.biCompression = BI_RGB;
-            memoryBitmap = CreateDIBSection(hdc, &bitmapInfo, DIB_RGB_COLORS, &bitmapPixels, nullptr, 0);
-            if (memoryBitmap) {
-                previousBitmap = SelectObject(memoryDc, memoryBitmap);
-                if (previousBitmap && previousBitmap != HGDI_ERROR) {
-                    drawingHdc = memoryDc;
-                    useDoubleBuffer = true;
-                }
-            }
-        }
+        const bool useDoubleBuffer = EnsureBackBuffer(hdc, clientWidth, clientHeight);
+        HDC drawingHdc = useDoubleBuffer ? backBuffer.dc : hdc;
+        void* bitmapPixels = backBuffer.pixels;
+        SetBkMode(drawingHdc, OPAQUE);
 
         int r = 0, g = 0, b = 0; // declare here - they must be in the same scope
 
@@ -602,24 +662,15 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             SIZE size{ clientWidth, clientHeight };
             HDC screenDc = GetDC(nullptr);
             BLENDFUNCTION blend{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-            UpdateLayeredWindow(hWnd, screenDc, &destination, &size, memoryDc, &source,
+            UpdateLayeredWindow(hWnd, screenDc, &destination, &size, backBuffer.dc, &source,
                 0, &blend, ULW_ALPHA);
             ReleaseDC(nullptr, screenDc);
         }
         else if (useDoubleBuffer) {
-            BitBlt(hdc, 0, 0, clientWidth, clientHeight, memoryDc, 0, 0, SRCCOPY);
+            BitBlt(hdc, 0, 0, clientWidth, clientHeight, backBuffer.dc, 0, 0, SRCCOPY);
         }
 
         EndPaint(hWnd, &ps);
-        if (previousBitmap && previousBitmap != HGDI_ERROR) {
-            SelectObject(memoryDc, previousBitmap);
-        }
-        if (memoryBitmap) {
-            DeleteObject(memoryBitmap);
-        }
-        if (memoryDc) {
-            DeleteDC(memoryDc);
-        }
     }
     break;
 
@@ -751,6 +802,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
     }
 
     case WM_DESTROY:
+        ReleaseBackBuffer();
         RemoveTrayIcon();
         PdhCloseQuery(cpuQuery);
         PdhCloseQuery(gpuQuery);

@@ -24,6 +24,22 @@ extern float ramLoad;
 extern bool firstSampleTaken;
 extern float gpuRamLoad;
 
+namespace
+{
+    LUID primaryAdapterLuid{};
+    SIZE_T primaryAdapterMemory = 0;
+    bool foundPrimaryAdapter = false;
+    bool primaryAdapterCacheInitialized = false;
+}
+
+void InvalidatePrimaryAdapterCache()
+{
+    primaryAdapterLuid = {};
+    primaryAdapterMemory = 0;
+    foundPrimaryAdapter = false;
+    primaryAdapterCacheInitialized = false;
+}
+
 void UpdatePerformanceData()
 {
     static PDH_HQUERY gpuMemoryQuery = nullptr;
@@ -106,57 +122,51 @@ void UpdatePerformanceData()
         ramLoad = static_cast<float>(pct);
     }
 
-    // GPU RAM: query system-wide usage for only the adapter driving the primary display.
-    LUID primaryAdapterLuid{};
-    SIZE_T primaryAdapterMemory = 0;
-    bool foundPrimaryAdapter = false;
-    IDXGIFactory4* factory = nullptr;
-    if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) {
-        for (UINT adapterIndex = 0;; ++adapterIndex) {
-            IDXGIAdapter1* adapter = nullptr;
-            if (factory->EnumAdapters1(adapterIndex, &adapter) == DXGI_ERROR_NOT_FOUND) {
-                break;
-            }
-            if (!adapter) {
-                continue;
-            }
-
-            bool drivesPrimaryDisplay = false;
-            for (UINT outputIndex = 0;; ++outputIndex) {
-                IDXGIOutput* output = nullptr;
-                if (FAILED(adapter->EnumOutputs(outputIndex, &output)) || !output) {
+    // GPU RAM: cache identity for the adapter driving the primary display.
+    if (!primaryAdapterCacheInitialized) {
+        IDXGIFactory4* factory = nullptr;
+        if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) {
+            for (UINT adapterIndex = 0;; ++adapterIndex) {
+                IDXGIAdapter1* adapter = nullptr;
+                if (factory->EnumAdapters1(adapterIndex, &adapter) == DXGI_ERROR_NOT_FOUND)
                     break;
-                }
+                if (!adapter)
+                    continue;
 
-                DXGI_OUTPUT_DESC outputDescription{};
-                if (SUCCEEDED(output->GetDesc(&outputDescription)) && outputDescription.Monitor) {
-                    MONITORINFO monitorInfo{};
-                    monitorInfo.cbSize = sizeof(monitorInfo);
-                    if (GetMonitorInfoW(outputDescription.Monitor, &monitorInfo) &&
-                        (monitorInfo.dwFlags & MONITORINFOF_PRIMARY)) {
-                        drivesPrimaryDisplay = true;
+                bool drivesPrimaryDisplay = false;
+                for (UINT outputIndex = 0;; ++outputIndex) {
+                    IDXGIOutput* output = nullptr;
+                    if (FAILED(adapter->EnumOutputs(outputIndex, &output)) || !output)
+                        break;
+
+                    DXGI_OUTPUT_DESC outputDescription{};
+                    if (SUCCEEDED(output->GetDesc(&outputDescription)) && outputDescription.Monitor) {
+                        MONITORINFO monitorInfo{};
+                        monitorInfo.cbSize = sizeof(monitorInfo);
+                        if (GetMonitorInfoW(outputDescription.Monitor, &monitorInfo) &&
+                            (monitorInfo.dwFlags & MONITORINFOF_PRIMARY))
+                            drivesPrimaryDisplay = true;
                     }
+                    output->Release();
+                    if (drivesPrimaryDisplay)
+                        break;
                 }
-                output->Release();
-                if (drivesPrimaryDisplay) {
-                    break;
-                }
-            }
 
-            if (drivesPrimaryDisplay) {
-                DXGI_ADAPTER_DESC1 description{};
-                if (SUCCEEDED(adapter->GetDesc1(&description))) {
-                    primaryAdapterLuid = description.AdapterLuid;
-                    primaryAdapterMemory = description.DedicatedVideoMemory;
-                    foundPrimaryAdapter = true;
+                if (drivesPrimaryDisplay) {
+                    DXGI_ADAPTER_DESC1 description{};
+                    if (SUCCEEDED(adapter->GetDesc1(&description))) {
+                        primaryAdapterLuid = description.AdapterLuid;
+                        primaryAdapterMemory = description.DedicatedVideoMemory;
+                        foundPrimaryAdapter = true;
+                    }
+                    adapter->Release();
+                    break;
                 }
                 adapter->Release();
-                break;
             }
-
-            adapter->Release();
+            factory->Release();
+            primaryAdapterCacheInitialized = true;
         }
-        factory->Release();
     }
 
     if (foundPrimaryAdapter && primaryAdapterMemory > 0 && gpuMemoryQuery && gpuMemoryCounter &&

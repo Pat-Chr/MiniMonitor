@@ -164,8 +164,9 @@ LRESULT CALLBACK InfoWndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPar
 					MB_YESNO | MB_ICONWARNING) == IDYES)
 				{
 					// Reset settings when the user confirms.
-					// Delete existing config file if it exists.
-					DeleteFileW(L"config.txt");
+					// Delete the same executable-relative config file used by all settings operations.
+					const std::wstring configPath = GetConfigFilePath();
+					DeleteFileW(configPath.c_str());
 
 					// Create a new config file with default values.
 					EnsureConfigFileExists();

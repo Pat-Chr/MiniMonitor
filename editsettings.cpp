@@ -8,6 +8,7 @@
 #include <commdlg.h>
 #include <cstring>
 #include <cwchar>
+#include <vector>
 
 #pragma comment(lib, "Version.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -288,15 +289,18 @@ LRESULT CALLBACK ChangeSettingsWndProc(HWND hWnd, UINT message, WPARAM wParam, L
                 bgColor,
                 sizeof(bgColor) / sizeof(wchar_t));
 
-            SaveASetting(L"text_color", textColor);
-            SaveASetting(L"bg_color", bgColor);
+            std::vector<std::pair<std::wstring, std::wstring>> settings = {
+                { L"text_color", textColor },
+                { L"bg_color", bgColor }
+            };
 
             for (const auto& setting : checkboxSettings)
             {
                 const bool checked = SendMessageW(
                     GetDlgItem(hWnd, setting.controlId), BM_GETCHECK, 0, 0) == BST_CHECKED;
-                SaveASetting(setting.key, checked ? L"true" : L"false");
+                settings.emplace_back(setting.key, checked ? L"true" : L"false");
             }
+            SaveSettings(settings);
 
             // Refresh the main window, then close settings window
 

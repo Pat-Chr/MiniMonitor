@@ -2,9 +2,9 @@
 // file: SaveASetting.cpp
 // Generic function to save any setting to a configuration file.
 #include <fstream>
-#include <vector>
 #include <string>
 #include "saveasetting.h"
+#include "readconfig.h"
 
 /**
  * Saves a generic setting value to a configuration file.
@@ -19,59 +19,46 @@
  * - If setting doesn't exist, creates a new entry with the provided name and value
  * @returns void
  */
-void SaveASetting(const std::wstring& settingName, const std::wstring& settingValue)
+void SaveSettings(const std::vector<std::pair<std::wstring, std::wstring>>& settings)
 {
-    // Open existing configuration file for reading
-    std::ifstream inputFile(L"config.txt");
+    std::ifstream inputFile(GetConfigFilePath());
     std::vector<std::string> lines;
     std::string line;
-    std::string narrowSettingName = std::string(settingName.begin(), settingName.end());
-    bool foundSetting = false;
-
-    // Read all lines from the configuration file
     while (std::getline(inputFile, line))
-    {
-        // Check if this line is the setting entry (case-sensitive name match)
-        if (line.rfind(narrowSettingName, 0) == 0)
-        {
-            // Replace existing setting line with updated value
-            std::wstring newLine = L"" + settingName + L"=" + settingValue;
-            
-            // Convert wstring to string for storage
-            lines.push_back(std::string(newLine.begin(), newLine.end()));
+        lines.push_back(line);
 
-            // Mark that we found and updated the setting entry
-            foundSetting = true;
-        }
-        else
+    for (const auto& setting : settings)
+    {
+        const std::string settingName(setting.first.begin(), setting.first.end());
+        const std::string settingLine = settingName + "=" +
+            std::string(setting.second.begin(), setting.second.end());
+        bool foundSetting = false;
+
+        for (std::string& configLine : lines)
         {
-            // Store all other lines unchanged
-            lines.push_back(line);
+            if (configLine.rfind(settingName, 0) == 0)
+            {
+                configLine = settingLine;
+                foundSetting = true;
+            }
         }
+
+        if (!foundSetting)
+            lines.push_back(settingLine);
     }
 
-    inputFile.close();
-
-    // If setting line was not found, add a new one with current values
-    if (!foundSetting)
-    {
-        std::wstring newLine = L"" + settingName + L"=" + settingValue;
-        lines.push_back(std::string(newLine.begin(), newLine.end()));
-    }
-
-    // Open configuration file for writing (truncates existing content)
-    std::ofstream outputFile(L"config.txt", std::ios::trunc);
+    std::ofstream outputFile(GetConfigFilePath(), std::ios::trunc);
     if (!outputFile)
-    {
-        // Failed to open file for writing - cannot proceed
         return;
-    }
 
-    // Write all lines back to the configuration file
     for (const std::string& outputLine : lines)
-    {
         outputFile << outputLine << '\n';
-    }
 
-    // Close files automatically when they go out of scope
+    outputFile.close();
+    ReloadSettingsCache();
+}
+
+void SaveASetting(const std::wstring& settingName, const std::wstring& settingValue)
+{
+    SaveSettings({ { settingName, settingValue } });
 }

@@ -6,64 +6,125 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
+#include "readconfig.h"
 
-    // Ensure config.txt exists at startup; if not, create with default entries.
-    void EnsureConfigFileExists()
+namespace
+{
+    std::vector<std::string> cachedConfigLines;
+    FILETIME cachedConfigWriteTime{};
+    bool settingsCacheLoaded = false;
+
+    bool ConfigWriteTime(FILETIME& writeTime)
     {
-        const char* name = "config.txt";
-        char path[MAX_PATH] = {0};
-        // Determine path to the executable's folder
-        char mod[MAX_PATH] = {0};
-        if (GetModuleFileNameA(NULL, mod, MAX_PATH) != 0) {
-            char* p = strrchr(mod, '\\');
-            if (p) {
-                *++p = '\0'; // keep folder path including trailing '\\'
-                strcpy_s(path, sizeof(path), mod);
-                strcat_s(path, sizeof(path), name);
-            } else {
-                strcpy_s(path, sizeof(path), name);
-            }
-        } else {
-            // Fallback: current working directory
-            GetCurrentDirectoryA(MAX_PATH, path);
-            size_t len = strlen(path);
-            if (len && path[len-1] != '\\') strcat_s(path, sizeof(path), "\\");
-            strcat_s(path, sizeof(path), name);
-        }
-        // Check existence
-        DWORD attrs = GetFileAttributesA(path);
-        if (attrs != INVALID_FILE_ATTRIBUTES) return; // already exists
-        // Create (OPEN_ALWAYS = open or create)
-        HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-        if (h == INVALID_HANDLE_VALUE) {
-            DWORD err = GetLastError();
-            char buf[256];
-            sprintf_s(buf, "EnsureConfigFileExists: CreateFileA failed (err=%u) Path=%s\n", err, path);
-            OutputDebugStringA(buf);
-            return;
-        }
-        // if file was just created, write default content
-        if (GetLastError() != ERROR_ALREADY_EXISTS) {
-            const char* content =
-                "# MiniMonitor configuration file\n"
-                "# Key=Value\n"
-                "text_color=0,255,100\n"
-                "bg_color=0,0,0\n"
-                "window_pos=100,100\n"
-                "ShowBorder=true\n"
-                "ShowCPULine=true\n"
-                "ShowGPULine=true\n"
-                "ShowRAMLine=true\n"
-                "ShowVRAMLine=true\n"
-                "bg_transparent=false\n"
-                "HighlightHighLoad=false\n";
-            DWORD written = 0;
-            SetFilePointer(h, 0, NULL, FILE_BEGIN);
-            WriteFile(h, content, (DWORD)strlen(content), &written, NULL);
-        }
+        WIN32_FILE_ATTRIBUTE_DATA fileData{};
+        if (!GetFileAttributesExW(GetConfigFilePath().c_str(), GetFileExInfoStandard, &fileData))
+            return false;
 
-        CloseHandle(h);
+        writeTime = fileData.ftLastWriteTime;
+        return true;
     }
+}
+
+std::wstring GetConfigFilePath()
+{
+    wchar_t path[MAX_PATH]{};
+    const DWORD pathLength = GetModuleFileNameW(nullptr, path, _countof(path));
+    if (pathLength > 0 && pathLength < _countof(path))
+    {
+        const size_t separator = std::wstring(path, pathLength).find_last_of(L"\\/");
+        if (separator != std::wstring::npos)
+            path[separator + 1] = L'\0';
+        else
+            path[0] = L'\0';
+    }
+    else
+    {
+        const DWORD currentDirectoryLength = GetCurrentDirectoryW(_countof(path), path);
+        if (currentDirectoryLength == 0 || currentDirectoryLength >= _countof(path))
+            path[0] = L'\0';
+        else
+        {
+            size_t length = wcslen(path);
+            if (length > 0 && path[length - 1] != L'\\' && path[length - 1] != L'/')
+                path[length++] = L'\\';
+            path[length] = L'\0';
+        }
+    }
+
+    std::wstring configPath(path);
+    configPath += L"config.txt";
+    return configPath;
+}
+
+void ReloadSettingsCache()
+{
+    cachedConfigLines.clear();
+    const std::wstring path = GetConfigFilePath();
+    FILE* file = nullptr;
+    if (_wfopen_s(&file, path.c_str(), L"rb") == 0 && file)
+    {
+        char line[256];
+        while (fgets(line, sizeof(line), file))
+            cachedConfigLines.emplace_back(line);
+        fclose(file);
+    }
+
+    ConfigWriteTime(cachedConfigWriteTime);
+    settingsCacheLoaded = true;
+}
+
+static void RefreshSettingsCacheIfChanged()
+{
+    FILETIME currentWriteTime{};
+    if (!settingsCacheLoaded || !ConfigWriteTime(currentWriteTime) ||
+        CompareFileTime(&currentWriteTime, &cachedConfigWriteTime) != 0)
+        ReloadSettingsCache();
+}
+
+void EnsureConfigFileExists()
+{
+    const std::wstring path = GetConfigFilePath();
+    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES)
+    {
+        ReloadSettingsCache();
+        return;
+    }
+
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+    {
+        wchar_t message[512]{};
+        swprintf_s(message, L"EnsureConfigFileExists: CreateFileW failed (err=%lu) Path=%s\n",
+            GetLastError(), path.c_str());
+        OutputDebugStringW(message);
+        ReloadSettingsCache();
+        return;
+    }
+
+    if (GetLastError() != ERROR_ALREADY_EXISTS)
+    {
+        constexpr char content[] =
+            "# MiniMonitor configuration file\n"
+            "# Key=Value\n"
+            "text_color=0,255,100\n"
+            "bg_color=0,0,0\n"
+            "window_pos=100,100\n"
+            "ShowBorder=true\n"
+            "ShowCPULine=true\n"
+            "ShowGPULine=true\n"
+            "ShowRAMLine=true\n"
+            "ShowVRAMLine=true\n"
+            "bg_transparent=false\n"
+            "HighlightHighLoad=false\n";
+        DWORD written = 0;
+        WriteFile(file, content, static_cast<DWORD>(sizeof(content) - 1), &written, nullptr);
+    }
+
+    CloseHandle(file);
+    ReloadSettingsCache();
+}
 
 // Read from settings.
 // Searches for the name of the setting, then returns the value.
@@ -73,77 +134,39 @@
 // ReadFromSettings(L"bg_color", wBgColor)
 void ReadFromSettings(const std::wstring& SettingName, std::wstring& SettingValue)
 {
-    // Open config.txt for reading (use ANSI version since file is ASCII/UTF-8)
-    const char* name = "config.txt";
-    char path[MAX_PATH] = { 0 };
-    
-    // Determine path to the executable's folder
-    char mod[MAX_PATH] = { 0 };
-    if (GetModuleFileNameA(NULL, mod, MAX_PATH) != 0) {
-        char* p = strrchr(mod, '\\');
-        if (p) {
-            *++p = '\0'; // keep folder path including trailing '\\'
-            strcpy_s(path, sizeof(path), mod);
-            strcat_s(path, sizeof(path), name);
-        } else {
-            strcpy_s(path, sizeof(path), name);
-        }
-    } else {
-        // Fallback: current working directory
-        GetCurrentDirectoryA(MAX_PATH, path);
-        size_t len = strlen(path);
-        if (len && path[len - 1] != '\\') strcat_s(path, sizeof(path), "\\");
-        strcat_s(path, sizeof(path), name);
-    }
-    
-    // Open the config file in binary mode to reliably detect BOM
-    FILE* file = nullptr;
-    if (fopen_s(&file, path, "rb") != 0 || !file) {
-        return; // Config file not found or cannot be opened
-    }
-    
-    char line[256];
-    while (fgets(line, sizeof(line), file)) {
-        char* pLine = line;
-        // Skip UTF-8 BOM if present
-        if ((unsigned char)pLine[0] == 0xEF && (unsigned char)pLine[1] == 0xBB && (unsigned char)pLine[2] == 0xBF) {
-            pLine += 3;
-        }
-        
-        // Check if the line contains the setting name (case-insensitive comparison)
-        std::string sLine(pLine);
-        std::wstring wSettingName(SettingName);
-        
-        // Convert to wstring for comparison
-        std::wstring wLine;
-        for (size_t i = 0; i < sLine.length(); ++i) {
-            wLine.push_back((wchar_t)sLine[i]);
-        }
-        
-        if (wLine.find(wSettingName) != std::wstring::npos) {
-            // Extract the value after the '=' sign or space
-            char* delimiter = strchr(pLine, '=');
-            if (!delimiter) {
-                delimiter = strchr(pLine, ' ');
-            }
-            
-            if (delimiter) {
-                // Copy the value to a buffer
-                std::wstring value;
-                const char* valueStart = delimiter + 1;
-                
-                // Find end of value (newline or whitespace)
-                while (*valueStart && *valueStart != '\n' && *valueStart != '\r') {
-                    value.push_back((wchar_t)*valueStart);
-                    valueStart++;
-                }
-                
-                // Convert to wstring and set output parameter
-                SettingValue = value;
-                break;
-            }
+    RefreshSettingsCacheIfChanged();
+
+    for (const std::string& cachedLine : cachedConfigLines)
+    {
+        const char* line = cachedLine.c_str();
+        const size_t lineLength = cachedLine.size();
+        if (lineLength >= 3 &&
+            static_cast<unsigned char>(line[0]) == 0xEF &&
+            static_cast<unsigned char>(line[1]) == 0xBB &&
+            static_cast<unsigned char>(line[2]) == 0xBF)
+            line += 3;
+
+        std::wstring wideLine;
+        for (const char* character = line; *character; ++character)
+            wideLine.push_back(static_cast<wchar_t>(*character));
+
+        const std::wstring wideSettingName(SettingName);
+        if (wideLine.find(wideSettingName) == std::wstring::npos)
+            continue;
+
+        const char* delimiter = strchr(line, '=');
+        if (!delimiter)
+            delimiter = strchr(line, ' ');
+
+        if (delimiter)
+        {
+            std::wstring value;
+            for (const char* valueCharacter = delimiter + 1;
+                *valueCharacter && *valueCharacter != '\n' && *valueCharacter != '\r';
+                ++valueCharacter)
+                value.push_back(static_cast<wchar_t>(*valueCharacter));
+            SettingValue = value;
+            break;
         }
     }
-    
-    fclose(file);
 }

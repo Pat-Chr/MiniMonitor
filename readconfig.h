@@ -9,4 +9,6 @@
 #include <string>
 
 void EnsureConfigFileExists();
+std::wstring GetConfigFilePath();
+void ReloadSettingsCache();
 void ReadFromSettings(const std::wstring& SettingName, std::wstring& SettingValue);

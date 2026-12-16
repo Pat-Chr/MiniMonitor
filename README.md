@@ -64,7 +64,6 @@ See [VERSION_HISTORY.md](./docs/VERSION_HISTORY.md) for the full changelog.
 
 ## Known Bugs and Issues.
 - Saving the changes does not affect the settings/info window until you reopen it.
-- The main loop reads the config file every tick. Which is just a sloppy solution. Can be done better.
 
 ## 📜 License
 Copyright © 2026 Patrick Christe
