@@ -456,41 +456,80 @@ namespace
 
 	LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 	{
-		switch (message) {
-		case WM_CREATE:
-			AddControl(window, L"BUTTON", L"Enable server", BS_AUTOCHECKBOX, 15, 15, 150, 22, serverEnabledId);
-			AddControl(window, L"STATIC", L"Port", 0, 15, 45, 80, 20, 0);
-			AddControl(window, L"EDIT", L"5000", WS_BORDER | ES_AUTOHSCROLL, 110, 42, 100, 23, serverPortId);
-			AddControl(window, L"STATIC", L"Password", 0, 225, 45, 75, 20, 0);
-			AddControl(window, L"EDIT", L"", WS_BORDER | ES_PASSWORD | ES_AUTOHSCROLL, 305, 42, 180, 23, serverPasswordId);
-			AddControl(window, L"BUTTON", L"Apply server", BS_PUSHBUTTON, 495, 42, 100, 23, serverSaveId);
-			AddControl(window, L"STATIC", L"Security code (blank password keeps the saved one):", 0, 15, 75, 400, 20, 0);
-			AddControl(window, L"EDIT", L"Server is off", WS_BORDER | ES_READONLY | ES_AUTOHSCROLL, 15, 98, 580, 23, fingerprintId);
-			AddControl(window, L"BUTTON", L"Enable client mode", BS_AUTOCHECKBOX, 15, 140, 180, 22, clientEnabledId);
-			AddControl(window, L"BUTTON", L"Apply client mode", BS_PUSHBUTTON, 200, 140, 140, 23, clientSaveId);
-			AddControl(window, L"STATIC", L"Remote computers", 0, 15, 175, 180, 20, 0);
-			AddControl(window, L"LISTBOX", L"", WS_BORDER | WS_VSCROLL | LBS_NOTIFY, 15, 198, 250, 140, profileListId);
-			AddControl(window, L"STATIC", L"Host / IP", 0, 285, 198, 90, 20, 0);
-			AddControl(window, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 385, 195, 210, 23, hostId);
-			AddControl(window, L"STATIC", L"Port", 0, 285, 229, 90, 20, 0);
-			AddControl(window, L"EDIT", L"5000", WS_BORDER | ES_AUTOHSCROLL, 385, 226, 100, 23, portId);
-			AddControl(window, L"STATIC", L"Password", 0, 285, 260, 90, 20, 0);
-			AddControl(window, L"EDIT", L"", WS_BORDER | ES_PASSWORD | ES_AUTOHSCROLL, 385, 257, 210, 23, passwordId);
-			AddControl(window, L"BUTTON", L"Add / update", BS_PUSHBUTTON, 285, 295, 100, 25, profileSaveId);
-			AddControl(window, L"BUTTON", L"Remove", BS_PUSHBUTTON, 390, 295, 90, 25, profileDeleteId);
-			AddControl(window, L"BUTTON", L"Open window", BS_PUSHBUTTON, 485, 295, 110, 25, connectId);
-			AddControl(window, L"STATIC", L"Select a computer to edit it; clear the selection to add another.", 0, 15, 350, 570, 20, 0);
-			AddControl(window, L"BUTTON", L"New computer", BS_PUSHBUTTON, 15, 380, 110, 25, 2016);
-			AddControl(window, L"BUTTON", L"Close", BS_PUSHBUTTON, 495, 380, 100, 25, closeId);
-			SendDlgItemMessageW(window, serverPasswordId, EM_SETLIMITTEXT, 256, 0);
-			SendDlgItemMessageW(window, passwordId, EM_SETLIMITTEXT, 256, 0);
-			SendDlgItemMessageW(window, hostId, EM_SETLIMITTEXT, 255, 0);
-			CheckDlgButton(window, serverEnabledId, serverFingerprint.empty() ? BST_UNCHECKED : BST_CHECKED);
-			CheckDlgButton(window, clientEnabledId, clientEnabled ? BST_CHECKED : BST_UNCHECKED);
-			SetDlgItemTextW(window, serverPortId, ReadValue(L"Server", L"Port", L"5000").c_str());
-			SetDlgItemTextW(window, fingerprintId, serverFingerprint.empty() ? L"Server is off" : serverFingerprint.c_str());
-			UpdateProfileList(window);
-			return 0;
+	  static bool g_isDragging = false;
+	  static POINT g_dragOffset = { 0, 0 };
+
+	  switch (message) {
+	  case WM_CREATE:
+		AddControl(window, L"BUTTON", L"Enable server", BS_AUTOCHECKBOX, 15, 15, 150, 22, serverEnabledId);
+		AddControl(window, L"STATIC", L"Port", 0, 15, 45, 80, 20, 0);
+		AddControl(window, L"EDIT", L"5000", WS_BORDER | ES_AUTOHSCROLL, 110, 42, 100, 23, serverPortId);
+		AddControl(window, L"STATIC", L"Password", 0, 225, 45, 75, 20, 0);
+		AddControl(window, L"EDIT", L"", WS_BORDER | ES_PASSWORD | ES_AUTOHSCROLL, 305, 42, 180, 23, serverPasswordId);
+		AddControl(window, L"BUTTON", L"Apply server", BS_OWNERDRAW, 495, 42, 100, 23, serverSaveId);
+		AddControl(window, L"STATIC", L"Security code (blank password keeps the saved one):", 0, 15, 75, 400, 20, 0);
+		AddControl(window, L"EDIT", L"Server is off", WS_BORDER | ES_READONLY | ES_AUTOHSCROLL, 15, 98, 580, 23, fingerprintId);
+		AddControl(window, L"BUTTON", L"Enable client mode", BS_AUTOCHECKBOX, 15, 140, 180, 22, clientEnabledId);
+		AddControl(window, L"BUTTON", L"Apply client mode", BS_OWNERDRAW, 200, 140, 140, 23, clientSaveId);
+		AddControl(window, L"STATIC", L"Remote computers", 0, 15, 175, 180, 20, 0);
+		AddControl(window, L"LISTBOX", L"", WS_BORDER | WS_VSCROLL | LBS_NOTIFY, 15, 198, 250, 140, profileListId);
+		AddControl(window, L"STATIC", L"Host / IP", 0, 285, 198, 90, 20, 0);
+		AddControl(window, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 385, 195, 210, 23, hostId);
+		AddControl(window, L"STATIC", L"Port", 0, 285, 229, 90, 20, 0);
+		AddControl(window, L"EDIT", L"5000", WS_BORDER | ES_AUTOHSCROLL, 385, 226, 100, 23, portId);
+		AddControl(window, L"STATIC", L"Password", 0, 285, 260, 90, 20, 0);
+		AddControl(window, L"EDIT", L"", WS_BORDER | ES_PASSWORD | ES_AUTOHSCROLL, 385, 257, 210, 23, passwordId);
+		AddControl(window, L"BUTTON", L"Add / update", BS_OWNERDRAW, 285, 295, 100, 25, profileSaveId);
+		AddControl(window, L"BUTTON", L"Remove", BS_OWNERDRAW, 390, 295, 90, 25, profileDeleteId);
+		AddControl(window, L"BUTTON", L"Open window", BS_OWNERDRAW, 485, 295, 110, 25, connectId);
+		AddControl(window, L"STATIC", L"Select a computer to edit it; clear the selection to add another.", 0, 15, 350, 570, 20, 0);
+		AddControl(window, L"BUTTON", L"New computer", BS_OWNERDRAW, 15, 380, 110, 25, 2016);
+		AddControl(window, L"BUTTON", L"Close", BS_OWNERDRAW, 495, 380, 100, 25, closeId);
+		SendDlgItemMessageW(window, serverPasswordId, EM_SETLIMITTEXT, 256, 0);
+		SendDlgItemMessageW(window, passwordId, EM_SETLIMITTEXT, 256, 0);
+		SendDlgItemMessageW(window, hostId, EM_SETLIMITTEXT, 255, 0);
+		CheckDlgButton(window, serverEnabledId, serverFingerprint.empty() ? BST_UNCHECKED : BST_CHECKED);
+		CheckDlgButton(window, clientEnabledId, clientEnabled ? BST_CHECKED : BST_UNCHECKED);
+		SetDlgItemTextW(window, serverPortId, ReadValue(L"Server", L"Port", L"5000").c_str());
+		SetDlgItemTextW(window, fingerprintId, serverFingerprint.empty() ? L"Server is off" : serverFingerprint.c_str());
+		UpdateProfileList(window);
+		return 0;
+
+	  case WM_CTLCOLORSTATIC:
+	  case WM_CTLCOLOREDIT:
+	  case WM_CTLCOLORBTN:
+	  case WM_CTLCOLORLISTBOX:
+	  {
+		HDC hdc = reinterpret_cast<HDC>(wParam);
+		SetTextColor(hdc, RGB(0, 255, 0));
+		SetBkColor(hdc, RGB(0, 0, 0));
+		SetBkMode(hdc, TRANSPARENT);
+		return reinterpret_cast<INT_PTR>(GetStockObject(BLACK_BRUSH));
+	  }
+
+	  case WM_DRAWITEM:
+	  {
+		auto* drawItem = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
+		if (drawItem->CtlType != ODT_BUTTON)
+		  break;
+
+		FillRect(drawItem->hDC, &drawItem->rcItem, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+		FrameRect(drawItem->hDC, &drawItem->rcItem, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+
+		wchar_t buttonText[64] = {};
+		GetWindowTextW(drawItem->hwndItem, buttonText, static_cast<int>(sizeof(buttonText) / sizeof(buttonText[0])));
+		SetTextColor(drawItem->hDC, RGB(0, 255, 0));
+		SetBkMode(drawItem->hDC, TRANSPARENT);
+		DrawTextW(drawItem->hDC, buttonText, -1, &drawItem->rcItem, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+		if (drawItem->itemState & ODS_FOCUS)
+		{
+		  RECT focusRect = drawItem->rcItem;
+		  InflateRect(&focusRect, -4, -4);
+		  DrawFocusRect(drawItem->hDC, &focusRect);
+		}
+		return TRUE;
+	  }
 		case WM_COMMAND:
 			if (LOWORD(wParam) == profileListId && HIWORD(wParam) == LBN_SELCHANGE) {
 				const int slot = SelectedSlot(window);
@@ -552,14 +591,58 @@ namespace
 				SetDlgItemTextW(window, portId, L"5000");
 				SetDlgItemTextW(window, passwordId, L"");
 				return 0;
-			case closeId: DestroyWindow(window); return 0;
-			}
-			break;
-		case WM_CLOSE: DestroyWindow(window); return 0;
-		case WM_DESTROY: settingsWindow = nullptr; return 0;
-		}
-		return DefWindowProcW(window, message, wParam, lParam);
-	}
+					case closeId: DestroyWindow(window); return 0;
+					}
+					break;
+				  case WM_CLOSE:
+					DestroyWindow(window);
+					return 0;
+				  case WM_DESTROY:
+					settingsWindow = nullptr;
+					return 0;
+
+				  case WM_NCLBUTTONDOWN:
+					g_isDragging = true;
+					RECT windowRect;
+					GetWindowRect(window, &windowRect);
+					g_dragOffset.x = LOWORD(lParam) - windowRect.left;
+					g_dragOffset.y = HIWORD(lParam) - windowRect.top;
+					return 0;
+
+				  case WM_LBUTTONDOWN:
+				  {
+					POINT clickPoint = { LOWORD(lParam), HIWORD(lParam) };
+					g_isDragging = true;
+					RECT windowRect;
+					GetWindowRect(window, &windowRect);
+					POINT pt = { LOWORD(lParam), HIWORD(lParam) };
+					ClientToScreen(window, &pt);
+					g_dragOffset.x = pt.x - windowRect.left;
+					g_dragOffset.y = pt.y - windowRect.top;
+					return 0;
+				  }
+
+				  case WM_MOUSEMOVE:
+					if (g_isDragging)
+					{
+					  POINT pt = { LOWORD(lParam), HIWORD(lParam) };
+					  ClientToScreen(window, &pt);
+					  int newX = pt.x - g_dragOffset.x;
+					  int newY = pt.y - g_dragOffset.y;
+					  RECT rc;
+					  GetWindowRect(window, &rc);
+					  int w = rc.right - rc.left;
+					  int h = rc.bottom - rc.top;
+					  MoveWindow(window, newX, newY, w, h, TRUE);
+					}
+					return 0;
+
+				  case WM_LBUTTONUP:
+					g_isDragging = false;
+					return 0;
+				  }
+				  return DefWindowProcW(window, message, wParam, lParam);
+				}
 }
 
 void OpenRemoteSettings(HWND owner)
@@ -572,24 +655,70 @@ void OpenRemoteSettings(HWND owner)
 		SetForegroundWindow(settingsWindow);
 		return;
 	}
-	WNDCLASSW cls{};
-	cls.hInstance = GetModuleHandleW(nullptr);
-	cls.lpfnWndProc = SettingsProc;
-	cls.lpszClassName = L"MiniMonitorRemoteSettings";
-	cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-	cls.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
-	if (!RegisterClassW(&cls) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-		ShowError(owner, L"Could not register the LAN settings window.");
-		return;
+	static bool classRegistered = false;
+
+	if (!classRegistered)
+	{
+		WNDCLASSW windowClass = {};
+		windowClass.hInstance = GetModuleHandleW(nullptr);
+		windowClass.lpfnWndProc = SettingsProc;
+		windowClass.lpszClassName = L"MiniMonitorRemoteSettings";
+		windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+		windowClass.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+
+		RegisterClassW(&windowClass);
+		classRegistered = true;
 	}
-	settingsWindow = CreateWindowExW(WS_EX_TOPMOST, cls.lpszClassName, L"LAN Monitoring",
-		WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, CW_USEDEFAULT, CW_USEDEFAULT, 625, 455,
-		owner, nullptr, cls.hInstance, nullptr);
-	if (!settingsWindow) {
-		ShowError(owner, L"Could not open LAN settings.");
-		return;
+
+	POINT cursorPosition;
+	GetCursorPos(&cursorPosition);
+
+	HMONITOR monitor = MonitorFromPoint(cursorPosition, MONITOR_DEFAULTTONEAREST);
+	MONITORINFO monitorInfo = {};
+	monitorInfo.cbSize = sizeof(monitorInfo);
+
+	int screenWidth = GetSystemMetrics(SM_CXSCREEN);
+	int screenHeight = GetSystemMetrics(SM_CYSCREEN);
+
+	const int windowWidth = 625;
+	const int windowHeight = 455;
+
+	int x = cursorPosition.x;
+	int y = cursorPosition.y;
+
+	RECT workArea = { 0, 0, screenWidth, screenHeight };
+	if (GetMonitorInfoW(monitor, &monitorInfo))
+	{
+		workArea = monitorInfo.rcWork;
 	}
-	ShowWindow(settingsWindow, SW_SHOW);
+
+	constexpr int margin = 10;
+	const int minX = workArea.left + margin;
+	const int minY = workArea.top + margin;
+	const int maxX = workArea.right - windowWidth - margin;
+	const int maxY = workArea.bottom - windowHeight - margin;
+	x = min(max(x, minX), max(minX, maxX));
+	y = min(max(y, minY), max(minY, maxY));
+
+	settingsWindow = CreateWindowExW(
+		0,
+		L"MiniMonitorRemoteSettings",
+		L"",
+		WS_POPUP | WS_BORDER,
+		x,
+		y,
+		windowWidth,
+		windowHeight,
+		owner,
+		nullptr,
+		GetModuleHandleW(nullptr),
+		nullptr);
+
+	if (settingsWindow != nullptr)
+	{
+		ShowWindow(settingsWindow, SW_SHOW);
+		UpdateWindow(settingsWindow);
+	}
 }
 
 void StartRemoteMonitoring(HWND window)
