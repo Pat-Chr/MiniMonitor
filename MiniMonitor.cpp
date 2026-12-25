@@ -9,6 +9,7 @@
 #include <cstdint>
 #include "readconfig.h"
 #include "SaveWindowPos.h"
+#include "RemoteUI.h"
 
 #pragma comment(lib, "pdh.lib")
 #pragma comment(lib, "shell32.lib")
@@ -21,6 +22,7 @@ constexpr BYTE TRANSPARENT_HIT_ALPHA = 1;
 // Global instances and window text
 HINSTANCE hInst;
 HWND g_mainWindow = nullptr;
+HWND g_infoWindow = nullptr;
 WCHAR szTitle[MAX_LOADSTRING];
 WCHAR szWindowClass[MAX_LOADSTRING];
 NOTIFYICONDATAW g_trayIconData{};
@@ -312,6 +314,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     PdhCollectQueryData(cpuQuery);
     PdhCollectQueryData(gpuQuery);
     firstSampleTaken = true;
+    StartRemoteMonitoring(g_mainWindow);
 
     MSG msg;
     while (GetMessage(&msg, nullptr, 0, 0))
@@ -385,6 +388,34 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
     return TRUE;
 }
 
+HWND CreateRemoteMonitorWindow(void* state)
+{
+    RECT localRect{};
+    GetWindowRect(g_mainWindow, &localRect);
+    static unsigned int windowOffset = 0;
+    const int offset = static_cast<int>((windowOffset++ % 10) * 24);
+    int x = localRect.right + 10 + offset;
+    int y = localRect.top + offset;
+    MONITORINFO monitorInfo{};
+    monitorInfo.cbSize = sizeof(monitorInfo);
+    if (GetMonitorInfoW(MonitorFromRect(&localRect, MONITOR_DEFAULTTONEAREST), &monitorInfo)) {
+        x = max(monitorInfo.rcWork.left, min(x, monitorInfo.rcWork.right - 120));
+        y = max(monitorInfo.rcWork.top, min(y, monitorInfo.rcWork.bottom - 120));
+    }
+    HWND window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, szWindowClass, L"",
+        WS_POPUP | WS_BORDER, x, y, 120, 10,
+        nullptr, nullptr, hInst, nullptr);
+    if (!window)
+        return nullptr;
+    if (!SetPropW(window, L"MiniMonitorRemoteState", state)) {
+        DestroyWindow(window);
+        return nullptr;
+    }
+    DisableTopBar(window);
+    ShowWindow(window, SW_SHOWNOACTIVATE);
+    return window;
+}
+
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
     switch (message)
@@ -401,8 +432,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_TIMER:
-        UpdatePerformanceData();
-        InvalidateRect(hWnd, NULL, FALSE); // Trigger a repaint
+        if (hWnd == g_mainWindow) {
+            UpdatePerformanceData();
+            UpdateRemoteMonitoring(cpuLoad, gpuLoad, ramLoad, gpuRamLoad);
+            InvalidateRect(hWnd, NULL, FALSE);
+        }
         break;
 
     case WM_DISPLAYCHANGE:
@@ -417,8 +451,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             const int currentHeight = wndRect.bottom - wndRect.top;
             const int currentWidth = wndRect.right - wndRect.left;
             const int desiredHeight = static_cast<int>(wParam);
-            if (abs(currentHeight - desiredHeight) > 1) {
-                SetWindowPos(hWnd, NULL, 0, 0, currentWidth, desiredHeight,
+            const int desiredWidth = lParam ? static_cast<int>(lParam) : currentWidth;
+            if (abs(currentHeight - desiredHeight) > 1 || currentWidth != desiredWidth) {
+                SetWindowPos(hWnd, NULL, 0, 0, desiredWidth, desiredHeight,
                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
         }
@@ -543,6 +578,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 		std::vector<RenderLine> lines;
 		wchar_t tmp[128];
+		RemoteDisplay remote;
+		const bool isRemote = GetRemoteDisplay(hWnd, remote);
+		if (isRemote) {
+			lines.push_back({ L"Remote", textColor });
+			lines.push_back({ remote.computerName, textColor });
+		}
 
 		std::wstring stringHighlightHighLoad = L"false";
 		ReadFromSettings(L"HighlightHighLoad", stringHighlightHighLoad);
@@ -575,13 +616,17 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			lines.push_back({ tmp, isHighLoad ? RGB(255, 0, 0) : textColor });
 		};
 
-		addLoadLine(ShowCPULine, L"CPU", cpuLoad);
-		addLoadLine(ShowGPULine, L"GPU", gpuLoad);
-		addLoadLine(ShowRAMLine, L"RAM", ramLoad);
-		addLoadLine(ShowVRAMLine, L"VRAM", gpuRamLoad);
-
-		if (lines.empty()) {
-			lines.push_back({ L"Monitor off", textColor });
+		if (!isRemote || remote.connected) {
+			const size_t headerCount = lines.size();
+			addLoadLine(ShowCPULine, L"CPU", isRemote ? remote.cpu : cpuLoad);
+			addLoadLine(ShowGPULine, L"GPU", isRemote ? remote.gpu : gpuLoad);
+			addLoadLine(ShowRAMLine, L"RAM", isRemote ? remote.ram : ramLoad);
+			addLoadLine(ShowVRAMLine, L"VRAM", isRemote ? remote.vram : gpuRamLoad);
+			if (lines.size() == headerCount)
+				lines.push_back({ L"Monitor off", textColor });
+		}
+		else {
+			lines.push_back({ remote.status, textColor });
 		}
 
 		// Count how many swprintf_s-produced lines we have
@@ -609,11 +654,23 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             int nonClientHeight = windowHeight - clientHeight;
             int desiredWindowHeight = desiredClientHeight + nonClientHeight;
 
-            // Only resize if height differs (avoid flicker/continuous repaints)
-            if (abs(windowHeight - desiredWindowHeight) > 1)
+            int desiredWindowWidth = wndRect.right - wndRect.left;
+            if (isRemote) {
+                int textWidth = 0;
+                for (const auto& line : lines) {
+                    SIZE size{};
+                    if (GetTextExtentPoint32W(drawingHdc, line.text.c_str(),
+                        static_cast<int>(line.text.size()), &size))
+                        textWidth = max(textWidth, size.cx);
+                }
+                desiredWindowWidth = max(85, textWidth + 16 +
+                    (wndRect.right - wndRect.left) - clientWidth);
+            }
+            if (abs(windowHeight - desiredWindowHeight) > 1 ||
+                desiredWindowWidth != wndRect.right - wndRect.left)
             {
                 PostMessage(hWnd, WM_RESIZE_MONITOR,
-                    static_cast<WPARAM>(desiredWindowHeight), 0);
+                    static_cast<WPARAM>(desiredWindowHeight), static_cast<LPARAM>(desiredWindowWidth));
             }
 
             int height = rect.bottom - rect.top;
@@ -685,8 +742,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
     case WM_LBUTTONDBLCLK:
         // Close window on double left-click
 
-        // Save the last window position to the config file before exiting
-        SaveWindowPos(hWnd);
+        // Only the local monitor owns the saved local position.
+        if (hWnd == g_mainWindow)
+            SaveWindowPos(hWnd);
 
         DestroyWindow(hWnd);
         break;
@@ -717,9 +775,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             RegisterClassEx(&wcx);
         }
 
-        // If window already exists, bring it to front
-        HWND infoHwnd = FindWindow(className, NULL);
-        if (infoHwnd)
+        // Only reuse this process's settings window.
+        HWND infoHwnd = g_infoWindow;
+        if (infoHwnd && IsWindow(infoHwnd))
         {
             if (IsIconic(infoHwnd)) ShowWindow(infoHwnd, SW_RESTORE);
             ShowWindow(infoHwnd, SW_SHOWNORMAL);
@@ -731,7 +789,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             // Position the settings window near the main window
             RECT rcMain = {};
             GetWindowRect(hWnd, &rcMain);
-            int width = 310, height = 250;
+            int width = 310, height = 275;
             int x = rcMain.left + 40;
             int y = rcMain.top + 40;
 
@@ -764,6 +822,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             // Ensure the newly created window is shown and updated
             if (newHwnd)
             {
+                g_infoWindow = newHwnd;
                 ShowWindow(newHwnd, SW_SHOWNORMAL);
                 UpdateWindow(newHwnd);
                 SetForegroundWindow(newHwnd);
@@ -772,6 +831,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
         }
     }
     break;
+
+    case WM_EXITSIZEMOVE:
+        if (hWnd != g_mainWindow)
+            SaveRemoteWindowPosition(hWnd);
+        return 0;
 
     // Keep the window within the virtual desktop while allowing it to cross monitor boundaries.
     case WM_MOVING:
@@ -802,6 +866,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
     }
 
     case WM_DESTROY:
+        if (hWnd != g_mainWindow) {
+            CloseRemoteWindow(hWnd);
+            return 0;
+        }
+        StopRemoteMonitoring();
         ReleaseBackBuffer();
         RemoveTrayIcon();
         PdhCloseQuery(cpuQuery);

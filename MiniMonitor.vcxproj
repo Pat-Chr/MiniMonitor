@@ -24,6 +24,8 @@
     <ProjectGuid>{f4186924-0dc4-4ca2-9ed5-4a0024ed3a82}</ProjectGuid>
     <RootNamespace>MiniMonitor</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <VcpkgEnableManifest>true</VcpkgEnableManifest>
+    <VcpkgUseStatic>true</VcpkgUseStatic>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
@@ -70,6 +72,12 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile><RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile><RuntimeLibrary>MultiThreaded</RuntimeLibrary></ClCompile>
+  </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
@@ -143,6 +151,8 @@
     <ClInclude Include="framework.h" />
     <ClInclude Include="MiniMonitor.h" />
     <ClInclude Include="readconfig.h" />
+    <ClInclude Include="RemoteTransport.h" />
+    <ClInclude Include="RemoteUI.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="saveasetting.h" />
     <ClInclude Include="SaveWindowPos.h" />
@@ -154,6 +164,8 @@
     <ClCompile Include="getdata.cpp" />
     <ClCompile Include="MiniMonitor.cpp" />
     <ClCompile Include="readconfig.cpp" />
+    <ClCompile Include="RemoteTransport.cpp" />
+    <ClCompile Include="RemoteUI.cpp" />
     <ClCompile Include="saveasetting.cpp" />
     <ClCompile Include="SaveWindowPos.cpp" />
     <ClCompile Include="settingswindow.cpp" />
@@ -168,9 +180,11 @@
   <ItemGroup>
     <None Include=".github\copilot-instructions.md" />
     <None Include="README.md" />
+    <None Include="vcpkg.json" />
     <None Include="VERSION_HISTORY.md" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Import Project="$(VSInstallDir)VC\vcpkg\scripts\buildsystems\msbuild\vcpkg.targets" Condition="'$(VcpkgPropsImported)' != 'true' And Exists('$(VSInstallDir)VC\vcpkg\scripts\buildsystems\msbuild\vcpkg.targets')" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
 </Project>

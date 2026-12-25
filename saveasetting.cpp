@@ -34,17 +34,29 @@ void SaveSettings(const std::vector<std::pair<std::wstring, std::wstring>>& sett
             std::string(setting.second.begin(), setting.second.end());
         bool foundSetting = false;
 
-        for (std::string& configLine : lines)
+        auto section = lines.begin();
+        for (; section != lines.end(); ++section)
         {
-            if (configLine.rfind(settingName, 0) == 0)
+            size_t start = section->find_first_not_of(" \t");
+            if (start == std::string::npos)
+                continue;
+            if (section == lines.begin() && section->compare(start, 3, "\xEF\xBB\xBF") == 0)
+                start += 3;
+            if (start >= section->size() || (*section)[start] == '#' || (*section)[start] == ';')
+                continue;
+            if ((*section)[start] == '[')
+                break;
+            const size_t delimiter = section->find_first_of("= \t", start);
+            if (delimiter != std::string::npos && section->substr(start, delimiter - start) == settingName)
             {
-                configLine = settingLine;
+                const bool hasBom = section == lines.begin() && start >= 3 && section->compare(0, 3, "\xEF\xBB\xBF") == 0;
+                *section = (hasBom ? "\xEF\xBB\xBF" : "") + settingLine;
                 foundSetting = true;
             }
         }
 
         if (!foundSetting)
-            lines.push_back(settingLine);
+            lines.insert(section, settingLine);
     }
 
     std::ofstream outputFile(GetConfigFilePath(), std::ios::trunc);

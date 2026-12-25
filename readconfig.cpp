@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <vector>
 #include "readconfig.h"
@@ -61,14 +62,10 @@ void ReloadSettingsCache()
 {
     cachedConfigLines.clear();
     const std::wstring path = GetConfigFilePath();
-    FILE* file = nullptr;
-    if (_wfopen_s(&file, path.c_str(), L"rb") == 0 && file)
-    {
-        char line[256];
-        while (fgets(line, sizeof(line), file))
-            cachedConfigLines.emplace_back(line);
-        fclose(file);
-    }
+    std::ifstream file(path, std::ios::binary);
+    std::string line;
+    while (std::getline(file, line))
+        cachedConfigLines.push_back(line);
 
     ConfigWriteTime(cachedConfigWriteTime);
     settingsCacheLoaded = true;
@@ -146,27 +143,32 @@ void ReadFromSettings(const std::wstring& SettingName, std::wstring& SettingValu
             static_cast<unsigned char>(line[2]) == 0xBF)
             line += 3;
 
-        std::wstring wideLine;
-        for (const char* character = line; *character; ++character)
-            wideLine.push_back(static_cast<wchar_t>(*character));
-
-        const std::wstring wideSettingName(SettingName);
-        if (wideLine.find(wideSettingName) == std::wstring::npos)
+        while (*line == ' ' || *line == '\t')
+            ++line;
+        if (*line == '[')
+            break;
+        if (*line == '#' || *line == ';')
             continue;
-
         const char* delimiter = strchr(line, '=');
         if (!delimiter)
             delimiter = strchr(line, ' ');
+        if (!delimiter)
+            continue;
+        const char* keyEnd = delimiter;
+        while (keyEnd > line && (keyEnd[-1] == ' ' || keyEnd[-1] == '\t'))
+            --keyEnd;
+        std::wstring key;
+        for (const char* character = line; character < keyEnd; ++character)
+            key.push_back(static_cast<unsigned char>(*character));
+        if (key != SettingName)
+            continue;
 
-        if (delimiter)
-        {
-            std::wstring value;
-            for (const char* valueCharacter = delimiter + 1;
-                *valueCharacter && *valueCharacter != '\n' && *valueCharacter != '\r';
-                ++valueCharacter)
-                value.push_back(static_cast<wchar_t>(*valueCharacter));
-            SettingValue = value;
-            break;
-        }
+        std::wstring value;
+        for (const char* valueCharacter = delimiter + 1;
+            *valueCharacter && *valueCharacter != '\n' && *valueCharacter != '\r';
+            ++valueCharacter)
+            value.push_back(static_cast<wchar_t>(*valueCharacter));
+        SettingValue = value;
+        break;
     }
 }

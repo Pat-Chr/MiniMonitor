@@ -13,10 +13,12 @@
 #include "resource.h" // Instead of "resource_ids.h"
 #include "readconfig.h"
 #include "editsettings.h"
+#include "RemoteUI.h"
 
 #pragma comment(lib, "Version.lib")
 
 extern HWND g_mainWindow;
+extern HWND g_infoWindow;
 
 namespace
 {
@@ -97,12 +99,16 @@ LRESULT CALLBACK InfoWndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPar
 			GetModuleHandleW(nullptr),
 			nullptr);
 
+		CreateWindowW(L"BUTTON", L"LAN Monitoring", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+			95, 195, 140, 22, hWnd, reinterpret_cast<HMENU>(ID_REMOTE_SETTINGS),
+			GetModuleHandleW(nullptr), nullptr);
+
 		// Create the button used to close the entire MiniMonitor application.
 		CreateWindowW(
 			L"BUTTON",
 			L"Close MiniMonitor",
 			WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-			95, 195, 140, 22,
+			95, 220, 140, 22,
 			hWnd,
 			reinterpret_cast<HMENU>(ID_CLOSE_MINIMONITOR),
 			GetModuleHandleW(nullptr),
@@ -155,15 +161,24 @@ LRESULT CALLBACK InfoWndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPar
 				OpenChangeSettingsWindow(hWnd);
 				break;
 
+			case ID_REMOTE_SETTINGS:
+				OpenRemoteSettings(hWnd);
+				break;
+
 			case ID_CHANGE_SETTINGS_RESET:
 				// Show confirmation dialog before resetting settings.
 				if (MessageBoxW(
 					hWnd,
-					L"Are you sure you want to reset all settings? This will delete your current configuration and create a new one with default values.",
+					L"Reset all settings, including LAN profiles and the server identity? Remote clients will need to verify a new security code.",
 					L"Reset Settings",
 					MB_YESNO | MB_ICONWARNING) == IDYES)
 				{
-					// Reset settings when the user confirms.
+					if (!ResetRemoteMonitoring())
+					{
+						MessageBoxW(hWnd, L"Could not remove the LAN configuration. LAN monitoring has been stopped.",
+							L"Reset Settings", MB_OK | MB_ICONERROR);
+						break;
+					}
 					// Delete the same executable-relative config file used by all settings operations.
 					const std::wstring configPath = GetConfigFilePath();
 					DeleteFileW(configPath.c_str());
@@ -336,7 +351,8 @@ LRESULT CALLBACK InfoWndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPar
 		return 0;
 
 	case WM_DESTROY:
-		// No additional cleanup is currently required for this window.
+		if (g_infoWindow == hWnd)
+			g_infoWindow = nullptr;
 		return 0;
 
 	default:

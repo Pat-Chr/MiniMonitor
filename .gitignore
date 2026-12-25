@@ -362,4 +362,6 @@ MigrationBackup/
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
 /config.txt
+/remote.ini
+/vcpkg_installed/
 /.localpilot
