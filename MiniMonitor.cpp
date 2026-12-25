@@ -581,7 +581,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		RemoteDisplay remote;
 		const bool isRemote = GetRemoteDisplay(hWnd, remote);
 		if (isRemote) {
-			lines.push_back({ L"Remote", textColor });
 			lines.push_back({ remote.computerName, textColor });
 		}
 

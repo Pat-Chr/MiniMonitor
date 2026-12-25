@@ -38,7 +38,7 @@ VRAM:XX%
 
 Remote mode lets you monitor other Windows computers on your local network alongside your own computer. MiniMonitor runs on each computer: the computer being monitored enables **server mode**, while the computer displaying the data enables **client mode**. A computer can use both modes.
 
-Each configured remote computer appears in a separate widget with the same appearance as the local monitor, labeled **Remote** and showing the remote computer's name. It displays the selected CPU, GPU, RAM and VRAM utilization values live. You can move and close each widget using the same controls as the local widget; its position is saved independently. Closing a remote widget does not remove its profile: use **Open window** in LAN Monitoring to reopen it.
+Each configured remote computer appears in a separate widget with the same appearance as the local monitor and shows the remote computer's name. It displays the selected CPU, GPU, RAM and VRAM utilization values live. The row visibility settings on the displaying computer apply to its local widget and all remote widgets; they cannot be configured separately. You can move and close each widget using the same controls as the local widget; its position is saved independently. Closing a remote widget does not remove its profile: use **Open window** in LAN Monitoring to reopen it.
 
 ### Setup
 
