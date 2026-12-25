@@ -580,8 +580,20 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		wchar_t tmp[128];
 		RemoteDisplay remote;
 		const bool isRemote = GetRemoteDisplay(hWnd, remote);
-		if (isRemote) {
-			lines.push_back({ remote.computerName, textColor });
+		std::wstring showComputerNameSetting = L"true";
+		ReadFromSettings(L"ShowComputerName", showComputerNameSetting);
+		const bool showComputerName = _wcsicmp(showComputerNameSetting.c_str(), L"true") == 0;
+		if (showComputerName) {
+			if (isRemote) {
+				if (!remote.computerName.empty())
+					lines.push_back({ remote.computerName, textColor });
+			}
+			else {
+				wchar_t computerName[MAX_COMPUTERNAME_LENGTH + 1]{};
+				DWORD computerNameLength = _countof(computerName);
+				if (GetComputerNameW(computerName, &computerNameLength))
+					lines.push_back({ computerName, textColor });
+			}
 		}
 
 		std::wstring stringHighlightHighLoad = L"false";

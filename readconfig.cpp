@@ -109,6 +109,7 @@ void EnsureConfigFileExists()
             "bg_color=0,0,0\n"
             "window_pos=100,100\n"
             "ShowBorder=true\n"
+            "ShowComputerName=true\n"
             "ShowCPULine=true\n"
             "ShowGPULine=true\n"
             "ShowRAMLine=true\n"

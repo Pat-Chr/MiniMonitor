@@ -31,6 +31,7 @@ constexpr int ID_SHOW_RAM_LINE_CHECKBOX = 1012;
 constexpr int ID_SHOW_VRAM_LINE_CHECKBOX = 1013;
 constexpr int ID_BG_TRANSPARENT_CHECKBOX = 1014;
 constexpr int ID_HIGHLIGHT_HIGH_LOAD_CHECKBOX = 1015;
+constexpr int ID_SHOW_COMPUTER_NAME_CHECKBOX = 1016;
 
 struct CheckboxSetting
 {
@@ -42,12 +43,13 @@ struct CheckboxSetting
 
 constexpr CheckboxSetting checkboxSettings[] = {
     { ID_SHOW_BORDER_CHECKBOX, L"ShowBorder", L"Show Border", 85 },
-    { ID_SHOW_CPU_LINE_CHECKBOX, L"ShowCPULine", L"Show CPU Load", 110 },
-    { ID_SHOW_GPU_LINE_CHECKBOX, L"ShowGPULine", L"Show GPU Load", 135 },
-    { ID_SHOW_RAM_LINE_CHECKBOX, L"ShowRAMLine", L"Show RAM Load", 160 },
-    { ID_SHOW_VRAM_LINE_CHECKBOX, L"ShowVRAMLine", L"Show VRAM Load", 185 },
-    { ID_BG_TRANSPARENT_CHECKBOX, L"bg_transparent", L"Transparent Background", 210 },
-    { ID_HIGHLIGHT_HIGH_LOAD_CHECKBOX, L"HighlightHighLoad", L"Red warning over 90%", 235 }
+    { ID_SHOW_COMPUTER_NAME_CHECKBOX, L"ShowComputerName", L"Show Computer Name", 110 },
+    { ID_SHOW_CPU_LINE_CHECKBOX, L"ShowCPULine", L"Show CPU Load", 135 },
+    { ID_SHOW_GPU_LINE_CHECKBOX, L"ShowGPULine", L"Show GPU Load", 160 },
+    { ID_SHOW_RAM_LINE_CHECKBOX, L"ShowRAMLine", L"Show RAM Load", 185 },
+    { ID_SHOW_VRAM_LINE_CHECKBOX, L"ShowVRAMLine", L"Show VRAM Load", 210 },
+    { ID_BG_TRANSPARENT_CHECKBOX, L"bg_transparent", L"Transparent Background", 235 },
+    { ID_HIGHLIGHT_HIGH_LOAD_CHECKBOX, L"HighlightHighLoad", L"Red warning over 90%", 260 }
 };
 
 HWND g_changeSettingsWindow = nullptr;
@@ -206,7 +208,7 @@ LRESULT CALLBACK ChangeSettingsWndProc(HWND hWnd, UINT message, WPARAM wParam, L
             L"BUTTON",
             L"Save",
             WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-            50, 265, 60, 25,
+            50, 290, 60, 25,
             hWnd,
             reinterpret_cast<HMENU>(ID_SAVE),
             GetModuleHandleW(nullptr),
@@ -217,7 +219,7 @@ LRESULT CALLBACK ChangeSettingsWndProc(HWND hWnd, UINT message, WPARAM wParam, L
             L"BUTTON",
             L"Cancel",
             WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-            180, 265, 60, 25,
+            180, 290, 60, 25,
             hWnd,
             reinterpret_cast<HMENU>(ID_CANCEL),
             GetModuleHandleW(nullptr),
@@ -418,7 +420,7 @@ void OpenChangeSettingsWindow(HWND owner)
 
     // Define the desired dimensions of the settings window.
     const int windowWidth = 295;
-    const int windowHeight = 310;
+    const int windowHeight = 335;
 
     int x = cursorPosition.x;
     int y = cursorPosition.y;
@@ -488,7 +490,7 @@ void OpenChangeSettingsWindow(HWND owner)
             std::wstring value;
             ReadFromSettings(setting.key, value);
             const bool checked = value.empty()
-                ? setting.controlId == ID_BG_TRANSPARENT_CHECKBOX
+                ? setting.controlId == ID_BG_TRANSPARENT_CHECKBOX || setting.controlId == ID_SHOW_COMPUTER_NAME_CHECKBOX
                 : _wcsicmp(value.c_str(), L"true") == 0;
             SendMessageW(GetDlgItem(g_changeSettingsWindow, setting.controlId), BM_SETCHECK,
                 checked ? BST_CHECKED : BST_UNCHECKED, 0);
